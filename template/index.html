@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Acne AI Classifier - Diagnostic & Analytics</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      body {
+        background-color: #f4f7f6;
+        font-family: "Poppins", sans-serif;
+      }
+      .main-card {
+        border: none;
+        border-radius: 15px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        background: #fff;
+        margin-bottom: 20px;
+      }
+      #imagePreview {
+        width: 100%;
+        max-height: 250px;
+        object-fit: contain;
+        display: none;
+        margin: 15px 0;
+        border-radius: 10px;
+        border: 2px dashed #ddd;
+      }
+      .chart-container {
+        position: relative;
+        height: 320px;
+        width: 100%;
+      }
+      .res-box {
+        padding: 15px;
+        border-radius: 10px;
+        background: #f8f9fa;
+        border-left: 5px solid #0d6efd;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container py-5">
+      <h2 class="text-center fw-bold text-primary mb-5">
+        Acne AI Diagnostic & Analytics
+      </h2>
+
+      <div class="row">
+        <div class="col-lg-4">
+          <div class="card main-card p-4">
+            <h5 class="fw-bold mb-3">Upload Foto</h5>
+            <form id="uploadForm">
+              <input
+                type="file"
+                id="fileInput"
+                name="file"
+                class="form-control mb-3"
+                accept="image/*"
+                required
+              />
+              <div class="text-center"><img id="imagePreview" src="#" /></div>
+              <button
+                type="submit"
+                id="btnPredict"
+                class="btn btn-primary w-100 shadow mt-2"
+                style="display: none"
+              >
+                Mulai Analisis
+              </button>
+            </form>
+          </div>
+
+          <div
+            id="resultSection"
+            class="card main-card p-4"
+            style="display: none"
+          >
+            <h5 class="fw-bold border-bottom pb-2 mb-3">Hasil Diagnosa</h5>
+
+            <div class="res-box mb-3">
+              <small class="text-muted d-block">VGG16 Model:</small>
+              <div class="d-flex justify-content-between align-items-center">
+                <span id="vggRes" class="fw-bold text-dark h6 mb-0"></span>
+                <span id="vggConfVal" class="badge bg-primary"></span>
+              </div>
+            </div>
+
+            <div class="res-box mb-3" style="border-left-color: #0dcaf0">
+              <small class="text-muted d-block">AlexNet Model:</small>
+              <div class="d-flex justify-content-between align-items-center">
+                <span id="alexRes" class="fw-bold text-dark h6 mb-0"></span>
+                <span id="alexConfVal" class="badge bg-info text-dark"></span>
+              </div>
+            </div>
+
+            <div class="p-3 bg-light rounded border small">
+              <h5 class="fw-bold mb-3">Analisis</h5>
+              <div id="analisisTeks" class="mb-3 fw-bold text-primary"></div>
+              <p class="mb-1">
+                <strong>Sebab:</strong> <span id="sebabTxt"></span>
+              </p>
+              <p class="mb-0 text-success">
+                <strong>Akibat:</strong> <span id="akibatTxt"></span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-8">
+          <div class="card main-card p-4">
+            <h5 class="fw-bold mb-4 text-center">Tren Confidence Per Kelas</h5>
+            <div class="row">
+              <div class="col-md-6 border-end">
+                <p class="text-center small fw-bold">VGG16 Analytics</p>
+                <div class="chart-container">
+                  <canvas id="vggChart"></canvas>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <p class="text-center small fw-bold">AlexNet Analytics</p>
+                <div class="chart-container">
+                  <canvas id="alexChart"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card main-card p-4">
+            <h5 class="fw-bold mb-3">Riwayat Prediksi</h5>
+            <div class="table-responsive">
+              <table class="table table-hover small border">
+                <thead class="table-light">
+                  <tr>
+                    <th>No</th>
+                    <th>VGG16 (Conf)</th>
+                    <th>AlexNet (Conf)</th>
+                    <th>Waktu</th>
+                  </tr>
+                </thead>
+                <tbody id="historyBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let vggChart, alexChart;
+      const CLASS_NAMES = [
+        "Blackheads",
+        "Papules",
+        "Whiteheads",
+        "Cyst",
+        "Pustules",
+      ];
+      const COLORS = ["#FF6384", "#36A2EB", "#FFCE56", "#4BC0C0", "#9966FF"];
+
+      $("#fileInput").change(function () {
+        const file = this.files[0];
+        if (file) {
+          let reader = new FileReader();
+          reader.onload = function (e) {
+            $("#imagePreview").attr("src", e.target.result).show();
+            $("#btnPredict").show();
+          };
+          reader.readAsDataURL(file);
+        }
+      });
+
+      function createDatasets(history, labelIdx, confIdx) {
+        return CLASS_NAMES.map((name, i) => ({
+          label: name,
+          data: history.map((row) =>
+            row[labelIdx] === name ? row[confIdx] : null
+          ),
+          borderColor: COLORS[i],
+          backgroundColor: COLORS[i],
+          pointRadius: 6,
+          tension: 0.1,
+          spanGaps: false, // Garis tidak menyambung jika kelas berbeda
+        }));
+      }
+
+      function renderCharts(history) {
+        const labels = history.map((_, i) => `P-${i + 1}`);
+        const opts = {
+          maintainAspectRatio: false,
+          scales: { y: { min: 0, max: 100 } },
+          plugins: {
+            legend: {
+              position: "bottom",
+              labels: { boxWidth: 10, font: { size: 9 } },
+            },
+          },
+        };
+
+        if (vggChart) vggChart.destroy();
+        if (alexChart) alexChart.destroy();
+
+        vggChart = new Chart(document.getElementById("vggChart"), {
+          type: "line",
+          data: { labels: labels, datasets: createDatasets(history, 2, 3) },
+          options: opts,
+        });
+
+        alexChart = new Chart(document.getElementById("alexChart"), {
+          type: "line",
+          data: { labels: labels, datasets: createDatasets(history, 4, 5) },
+          options: opts,
+        });
+      }
+
+      $("#uploadForm").submit(function (e) {
+        e.preventDefault();
+        $("#btnPredict").prop("disabled", true).text("Menganalisis...");
+        let formData = new FormData(this);
+
+        $.ajax({
+          url: "/predict",
+          type: "POST",
+          data: formData,
+          contentType: false,
+          processData: false,
+          success: function (data) {
+            $("#btnPredict").prop("disabled", false).text("Mulai Analisis");
+            $("#resultSection").fadeIn();
+
+            // Menampilkan Hasil Teks & Sebab-Akibat
+            $("#vggRes").text(data.vgg16.label);
+            $("#vggConfVal").text(data.vgg16.confidence + "%");
+            $("#alexRes").text(data.alexnet.label);
+            $("#alexConfVal").text(data.alexnet.confidence + "%");
+            $("#analisisTeks").html(data.analisis);
+            $("#sebabTxt").text(data.sebab);
+            $("#akibatTxt").text(data.akibat);
+
+            fetchHistory();
+          },
+        });
+      });
+
+      function fetchHistory() {
+        $.get("/history", function (data) {
+          renderCharts(data);
+          let html = "";
+          [...data].reverse().forEach((row, i) => {
+            html += `<tr>
+                    <td>${data.length - i}</td>
+                    <td><b>${row[2]}</b> (${row[3]}%)</td>
+                    <td><b>${row[4]}</b> (${row[5]}%)</td>
+                    <td><small class="text-muted">${row[6] || "-"}</small></td>
+                </tr>`;
+          });
+          $("#historyBody").html(html);
+        });
+      }
+
+      $(document).ready(fetchHistory);
+    </script>
+  </body>
+</html>
